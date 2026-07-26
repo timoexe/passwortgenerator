@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Passwortgenerator V5.5</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="console">
+
+  <header class="console-header">
+    <div class="header-left">
+      <span class="prompt-glyph">&gt;_</span>
+      <div>
+        <h1>Passwortgenerator</h1>
+        <p class="subtitle">Lokal generiert &middot; CSPRNG &middot; keine &Uuml;bertragung</p>
+      </div>
+    </div>
+    <span class="version-tag">v5.5</span>
+  </header>
+
+  <div class="panel">
+
+    <section class="field-group">
+      <div class="field-row">
+        <label class="num-field">
+          <span class="field-label">L&auml;nge</span>
+          <input id="pwLength" type="number" value="16" min="1" max="250">
+        </label>
+        <label class="num-field">
+          <span class="field-label">Anzahl</span>
+          <input id="pwCount" type="number" value="3" min="1" max="250">
+        </label>
+      </div>
+    </section>
+
+    <section class="field-group">
+      <h2 class="group-title">Zeichenvorrat</h2>
+      <label class="check-row"><input type="checkbox" id="lower" checked><span class="check-box"></span>Kleinbuchstaben <span class="mono-hint">a&ndash;z</span></label>
+      <label class="check-row"><input type="checkbox" id="upper" checked><span class="check-box"></span>Gro&szlig;buchstaben <span class="mono-hint">A&ndash;Z</span></label>
+      <label class="check-row"><input type="checkbox" id="numbers" checked><span class="check-box"></span>Zahlen <span class="mono-hint">0&ndash;9</span></label>
+
+      <label class="check-row"><input type="checkbox" id="symN" checked><span class="check-box"></span>Normale Sonderzeichen</label>
+      <input id="symNChars" class="char-input" value="!#$%&amp;-=+?">
+
+      <label class="check-row"><input type="checkbox" id="symO"><span class="check-box"></span>Andere Sonderzeichen</label>
+      <input id="symOChars" class="char-input" value="@^*()_[]{};:,.&lt;&gt;">
+
+      <label class="check-row"><input type="checkbox" id="antiConfuse"><span class="check-box"></span>Abschreibsicher <span class="mono-hint">kein l, I, 0, O</span></label>
+    </section>
+
+    <section class="field-group">
+      <h2 class="group-title">Regeln</h2>
+      <label class="check-row"><input type="checkbox" id="rL" checked><span class="check-box"></span>mind. 1 Kleinbuchstabe</label>
+      <label class="check-row"><input type="checkbox" id="rU" checked><span class="check-box"></span>mind. 1 Gro&szlig;buchstabe</label>
+      <label class="check-row"><input type="checkbox" id="rN" checked><span class="check-box"></span>mind. 1 Zahl</label>
+      <label class="check-row"><input type="checkbox" id="rS" checked><span class="check-box"></span>mind. 1 Sonderzeichen</label>
+      <label class="check-row"><input type="checkbox" id="rEdge"><span class="check-box"></span>Beginnt &amp; endet mit Buchstabe</label>
+    </section>
+
+    <section class="field-group">
+      <h2 class="group-title">Ausschluss</h2>
+      <span class="field-label">Verbotene Zeichen</span>
+      <input id="blacklist" class="char-input" placeholder='z. B. "&#39;\|`'>
+    </section>
+
+    <button class="generate-btn" onclick="generate()">Generieren</button>
+
+    <div id="out"></div>
+  </div>
+
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>

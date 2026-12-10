@@ -3,7 +3,7 @@
 // No dependencies, network requests or persistent application storage.
 const LIMIT = 250;
 const FIELD_LIMIT = 256;
-const MIN_LENGTH = 12;
+const MIN_LENGTH = 1;
 const MIN_BITS = 60;
 const REVEAL_MS = 30_000;
 const IDLE_MS = 5 * 60_000;
@@ -23,8 +23,9 @@ function isAllowedSymbol(char) {
   return typeof char === 'string' && char.length === 1 && /^[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]$/.test(char);
 }
 function validateSettings(raw) {
-  const { len, count, expert, unique, edge } = raw;
-  const min = expert ? 1 : MIN_LENGTH;
+  const { len, count, unique, edge } = raw;
+  const enforceEntropy = raw.enforceEntropy !== false;
+  const min = MIN_LENGTH;
   if (!Number.isInteger(len) || len < min || len > LIMIT) fail(`Länge: Bitte gib eine ganze Zahl zwischen ${min} und ${LIMIT} ein.`, 'pwLength');
   if (!Number.isInteger(count) || count < 1 || count > LIMIT) fail('Anzahl: Bitte gib eine ganze Zahl zwischen 1 und 250 ein.', 'pwCount');
   for (const id of ['symNChars', 'symOChars', 'blacklist']) {
@@ -54,7 +55,7 @@ function validateSettings(raw) {
   }
   if (!chars.size) fail('Es sind keine Zeichen verfügbar. Wähle mindestens eine Zeichengruppe oder ändere den Ausschluss.', 'lower');
   if (edge && !pools.lower.length && !pools.upper.length) fail('Für den Anfang und das Ende muss mindestens ein Buchstabe verfügbar sein.', 'rEdge');
-  return { len, count, chars, required, edge, expert, unique };
+  return { len, count, chars, required, edge, enforceEntropy, unique };
 }
 
 // Count all valid strings exactly with dynamic programming. Each state describes
@@ -164,8 +165,8 @@ function evaluate(settings, total) {
   if (settings.unique && BigInt(settings.count) > total) fail('Es sind weniger unterschiedliche Passwörter möglich als angefordert.', 'pwCount');
   const effective = settings.unique ? total - BigInt(settings.count) + 1n : total;
   // Use exact integer comparisons for policy decisions; the log is just display.
-  const weak = effective < (1n << BigInt(MIN_BITS)) || settings.len < MIN_LENGTH;
-  if (weak && !settings.expert) fail('Die gewählten Einstellungen erzeugen zu schwache Passwörter. Erhöhe Länge oder Zeichenvorrat (mindestens 60 Bit).', 'pwLength');
+  const weak = effective < (1n << BigInt(MIN_BITS));
+  if (weak && settings.enforceEntropy !== false) fail('Die gewählten Einstellungen erreichen keine 60 Bit Entropie. Erhöhe Länge oder Zeichenvorrat. Für kurze PINs oder Codes kannst du den Haken bei „Mindestens 60 Bit Entropie“ entfernen.', 'minEntropy');
   return { bits: entropy(effective), weak };
 }
 function trustedEnvironment(secure, topLevel, random) {
@@ -206,9 +207,17 @@ function init() {
     input.type = visible ? 'text' : 'password';
     button.textContent = visible ? 'Verbergen' : 'Anzeigen';
     button.setAttribute('aria-expanded', String(visible));
-    if (visible) revealTimers.set(row, setTimeout(() => setReveal(row, false), REVEAL_MS));
+    if (visible && $('hidePasswords').checked) revealTimers.set(row, setTimeout(() => setReveal(row, false), REVEAL_MS));
   }
-  function hideAll() { for (const row of out.querySelectorAll('.pw-item')) setReveal(row, false); }
+  function hideAll() {
+    if ($('hidePasswords').checked) for (const row of out.querySelectorAll('.pw-item')) setReveal(row, false);
+  }
+  function syncVisibility() {
+    checkIdle();
+    const visible = !$('hidePasswords').checked;
+    for (const row of out.querySelectorAll('.pw-item')) setReveal(row, visible);
+    if (out.childElementCount) announce(visible ? 'Passwörter werden angezeigt.' : 'Passwörter sind verdeckt.');
+  }
   function clearResults(message = 'Passwörter aus der Anzeige entfernt. Die Zwischenablage bleibt unverändert.') {
     generation++;
     clearTimeout(idleTimer); lastActivity = 0; lastMonotonic = 0;
@@ -243,15 +252,9 @@ function init() {
     if (lastActivity && inactiveFor() >= IDLE_MS) { checkIdle(); return; }
     lastActivity = Date.now(); lastMonotonic = performance.now(); checkIdle();
   }
-  function syncExpert() {
-    $('pwLength').min = $('expert').checked ? '1' : String(MIN_LENGTH);
-    $('length-help').textContent = $('expert').checked
-      ? 'Expertenmodus: Länge 1–250, Anzahl 1–250. Schwache Ergebnisse werden ausdrücklich markiert; ein deterministischer Suchraum wird abgelehnt.'
-      : 'Länge: 12–250, Anzahl: 1–250. Mindestens 60 Bit Zufallsentropie erforderlich.';
-  }
   function readSettings() {
-    const raw = { len: $('pwLength').valueAsNumber, count: $('pwCount').valueAsNumber, edge: $('rEdge').checked };
-    for (const id of ['lower','upper','numbers','symN','symO','antiConfuse','rL','rU','rN','rS','expert','unique']) raw[id] = $(id).checked;
+    const raw = { len: $('pwLength').valueAsNumber, count: $('pwCount').valueAsNumber, edge: $('rEdge').checked, enforceEntropy: $('minEntropy').checked };
+    for (const id of ['lower','upper','numbers','symN','symO','antiConfuse','rL','rU','rN','rS','unique']) raw[id] = $(id).checked;
     for (const id of ['symNChars','symOChars','blacklist']) raw[id] = $(id).value;
     return validateSettings(raw);
   }
@@ -268,7 +271,8 @@ function init() {
     const meta = element('div', 'pw-meta');
     meta.append(element('span', 'pw-index', `Passwort ${index}`), element('span', 'pw-entropy', `≈ ${Math.round(bits)} Bit`));
     const input = element('input', 'password-value');
-    input.id = `password-value-${index}`; input.type = 'password'; input.readOnly = true; input.value = pw;
+    const visible = !$('hidePasswords').checked;
+    input.id = `password-value-${index}`; input.type = visible ? 'text' : 'password'; input.readOnly = true; input.value = pw;
     input.spellcheck = false; input.autocomplete = 'off';
     input.setAttribute('autocapitalize', 'off'); input.setAttribute('autocorrect', 'off');
     input.setAttribute('aria-label', `Passwort ${index}`);
@@ -277,8 +281,8 @@ function init() {
     for (let i = 1; i <= 5; i++) meter.appendChild(element('span', `meter-seg${i <= level ? ' filled' : ''}`));
     strengthInfo.append(meter, element('span', '', descriptions[level - 1]));
     const controls = element('div', 'pw-controls');
-    const reveal = element('button', 'text-btn reveal-btn', 'Anzeigen'); reveal.type = 'button';
-    reveal.setAttribute('aria-controls', input.id); reveal.setAttribute('aria-expanded', 'false');
+    const reveal = element('button', 'text-btn reveal-btn', visible ? 'Verbergen' : 'Anzeigen'); reveal.type = 'button';
+    reveal.setAttribute('aria-controls', input.id); reveal.setAttribute('aria-expanded', String(visible));
     const copy = element('button', 'copy-btn', 'Kopieren'); copy.type = 'button'; copy.disabled = clipboardBusy; copy.setAttribute('aria-label', `Passwort ${index} kopieren`);
     controls.append(reveal, copy); actions.append(strengthInfo, controls); row.append(meta, input, actions);
     if (weak) row.appendChild(element('p', 'pw-warning', 'Auffälliges Muster erkannt. Diese Warnung ist unabhängig von der berechneten Zufallsentropie.'));
@@ -299,7 +303,7 @@ function init() {
       out.replaceChildren(fragment);
       $('empty-state').hidden = true; $('entropy-note').hidden = false; clearButton.hidden = false;
       $('weak-note').hidden = !weak;
-      $('weak-note').textContent = weak ? 'WARNUNG: Expertenmodus mit schwachen Einstellungen. Nicht für schützenswerte Konten verwenden.' : '';
+      $('weak-note').textContent = weak ? 'Hinweis: Weniger als 60 Bit Entropie. Kurze Codes und PINs sind leicht zu erraten; nicht als reguläres Kontopasswort verwenden.' : '';
       $('result-summary').textContent = `${settings.count === 1 ? '1 Passwort' : `${settings.count} Passwörter`} · ${settings.len} Zeichen je Passwort`;
       announce(`${settings.count === 1 ? 'Ein Passwort wurde' : `${settings.count} Passwörter wurden`} generiert.`);
       activity();
@@ -327,7 +331,9 @@ function init() {
       }, 2000));
     } catch (_) {
       if (id !== generation || !row.isConnected) return;
-      clipboardStatus.textContent = 'Automatisches Kopieren nicht möglich. Klicke auf Anzeigen und kopiere das Passwort manuell.';
+      clipboardStatus.textContent = input.type === 'password'
+        ? 'Automatisches Kopieren nicht möglich. Klicke auf Anzeigen und kopiere das Passwort manuell.'
+        : 'Automatisches Kopieren nicht möglich. Markiere das Passwort und kopiere es manuell.';
     } finally { setClipboardBusy(false); }
   }
   async function overwriteClipboard() {
@@ -340,11 +346,22 @@ function init() {
     } catch (_) { clipboardStatus.textContent = 'Überschreiben nicht möglich. Bitte im Betriebssystem leeren.'; }
     finally { setClipboardBusy(false); }
   }
-  for (const rule of ruleDefs) $(rule.id).addEventListener('change', () => {
-    if ($(rule.id).checked && !rule.sources.some(id => $(id).checked)) $(rule.sources[0]).checked = true;
+  for (const rule of ruleDefs) {
+    $(rule.id).addEventListener('change', () => {
+      if ($(rule.id).checked && !rule.sources.some(id => $(id).checked)) $(rule.sources[0]).checked = true;
+    });
+    // Removing the last source of a character group also removes its required rule.
+    for (const source of rule.sources) $(source).addEventListener('change', () => {
+      if (!rule.sources.some(id => $(id).checked)) $(rule.id).checked = false;
+      if (!$('lower').checked && !$('upper').checked) $('rEdge').checked = false;
+    });
+  }
+  $('rEdge').addEventListener('change', () => {
+    if ($('rEdge').checked && !$('lower').checked && !$('upper').checked) $('lower').checked = true;
   });
   form.addEventListener('input', () => { if (environmentOK() && stylesOK()) clearError(); });
-  $('expert').addEventListener('change', syncExpert);
+  $('hidePasswords').addEventListener('change', syncVisibility);
+  $('minEntropy').addEventListener('change', () => { if (environmentOK() && stylesOK()) clearError(); });
   form.addEventListener('submit', event => { event.preventDefault(); generate(); });
   clearButton.addEventListener('click', () => { clearResults(); generateButton.focus(); });
   clipboardButton.addEventListener('click', event => { if (event.isTrusted) overwriteClipboard(); });
@@ -359,9 +376,9 @@ function init() {
   document.addEventListener('visibilitychange', () => { hideAll(); checkIdle(); });
   window.addEventListener('blur', hideAll);
   window.addEventListener('pagehide', () => { clearResults(''); clipboardStatus.textContent = ''; });
-  window.addEventListener('pageshow', event => { if (event.persisted) { clearResults(); $('expert').checked = false; syncExpert(); } });
-  $('expert').checked = false;
-  syncExpert();
+  window.addEventListener('pageshow', event => { if (event.persisted) { clearResults(); $('minEntropy').checked = true; $('hidePasswords').checked = false; } });
+  $('minEntropy').checked = true;
+  $('hidePasswords').checked = false;
   $('startup-note').hidden = true;
   if (!environmentOK()) showError('Sicherer Browserkontext erforderlich. Öffne die Seite direkt über HTTPS oder einen lokalen Webserver (localhost).');
   else if (!stylesOK()) showError('Die Design-Datei konnte nicht geladen oder verifiziert werden. Die Generierung bleibt zur Sicherheit deaktiviert.');

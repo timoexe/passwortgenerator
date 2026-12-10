@@ -2,14 +2,15 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha384-jA0/aoBxTb7AbVes7PvGIbHGYaj3g09YLvos1rR06aPT92KzHa4tCYTWLAA/Y+yl'; style-src 'self'; connect-src 'none'; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; media-src 'none'; manifest-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha384-butBZtZSL7srHzJkIH1M+3qt5GEOly74FXazuK32x4AFCMCDK3hP+sXvHDK/eKky'; style-src 'self'; connect-src 'none'; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; media-src 'none'; manifest-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
   <title>Passwortgenerator</title>
+  <!-- Favicon: simple SVG lock drawn for this project; no third-party icon assets. -->
   <link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTUiIGZpbGw9IiMzMTVkOTEiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iNC41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMiAyOVYyMWExMCAxMCAwIDAgMSAyMCAwdjgiLz48cmVjdCB4PSIxNiIgeT0iMjkiIHdpZHRoPSIzMiIgaGVpZ2h0PSIyNCIgcng9IjYiLz48cGF0aCBkPSJNMzIgNDB2NSIvPjwvZz48L3N2Zz4=">
   <link rel="stylesheet" href="style.css?v=ac159d3e93a4c186" integrity="sha384-ItQhO+lV8aIEZNFY8WMLqrYpdYlZtskBwueqgp8BOs+HjrB2tThujL+2bb0FeXBr">
-  <script src="script.js?v=9b8594c4fcb6279b" integrity="sha384-jA0/aoBxTb7AbVes7PvGIbHGYaj3g09YLvos1rR06aPT92KzHa4tCYTWLAA/Y+yl" defer></script>
+  <script src="script.js?v=0e8aae8fb318dbf1" integrity="sha384-butBZtZSL7srHzJkIH1M+3qt5GEOly74FXazuK32x4AFCMCDK3hP+sXvHDK/eKky" defer></script>
 </head>
 <body>
   <p id="style-load-error" role="alert"><strong>Die Design-Datei konnte nicht geladen werden.</strong> Bitte alle drei Dateien gemeinsam entpacken und die Seite über GitHub Pages (HTTPS) oder einen lokalen Webserver öffnen. Eine Vorschau der einzelnen HTML-Datei reicht nicht aus. Falls die Seite online ist, lade sie ohne Cache neu.</p>
@@ -40,12 +41,13 @@
               <fieldset class="field-group dimensions">
                 <legend>Umfang</legend>
                 <div class="field-row">
-                  <label class="num-field" for="pwLength"><span class="field-label">Länge</span><input id="pwLength" type="number" value="24" min="12" max="250" step="1" required inputmode="numeric"></label>
+                  <label class="num-field" for="pwLength"><span class="field-label">Länge</span><input id="pwLength" type="number" value="24" min="1" max="250" step="1" required inputmode="numeric"></label>
                   <label class="num-field" for="pwCount"><span class="field-label">Anzahl</span><input id="pwCount" type="number" value="1" min="1" max="250" step="1" required inputmode="numeric"></label>
                 </div>
-                <p class="field-help" id="length-help">Länge: 12–250, Anzahl: 1–250. Mindestens 60 Bit Zufallsentropie erforderlich.</p>
+                <p class="field-help" id="length-help">Länge und Anzahl: jeweils 1–250.</p>
                 <label class="check-row"><input type="checkbox" id="unique" checked><span>Nur unterschiedliche Passwörter</span></label>
-                <label class="check-row"><input type="checkbox" id="expert" autocomplete="off"><span>Expertenmodus: schwache Einstellungen erlauben<span class="row-help">Nur für Altsysteme. Kann leicht erratbare Passwörter erzeugen.</span></span></label>
+                <label class="check-row"><input type="checkbox" id="minEntropy" checked autocomplete="off"><span>Mindestens 60 Bit Entropie<span class="row-help">Für kurze PINs oder Codes Haken entfernen.</span></span></label>
+                <label class="check-row"><input type="checkbox" id="hidePasswords" autocomplete="off"><span>Passwörter verbergen</span></label>
               </fieldset>
 
               <fieldset class="field-group">
@@ -113,7 +115,7 @@
           </div>
           <div class="results-footnote">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
-            <p>Die Zufallszahlen entstehen mit der kryptografischen Zufallsquelle deines Browsers. Verwende für jedes Konto ein eigenes Passwort. Angezeigte Werte werden nach 30 Sekunden wieder verdeckt und nach 5 Minuten Inaktivität aus der Anzeige entfernt.</p>
+            <p>Die Zufallszahlen entstehen mit der kryptografischen Zufallsquelle deines Browsers. Verwende für jedes Konto ein eigenes Passwort. Passwörter werden nach 5 Minuten Inaktivität aus der Anzeige entfernt. Bei aktivierter Option „Passwörter verbergen“ werden einzeln angezeigte Werte nach 30 Sekunden oder beim Tabwechsel wieder verdeckt.</p>
           </div>
         </div>
         <p id="status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>

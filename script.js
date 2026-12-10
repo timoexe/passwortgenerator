@@ -203,11 +203,18 @@ function init() {
   }
   function setReveal(row, visible) {
     clearTimeout(revealTimers.get(row)); revealTimers.delete(row);
+    const hide = $('hidePasswords').checked;
+    // The global checkbox is authoritative: clear text whenever it is off.
+    visible = !hide || visible;
     const input = row.querySelector('.password-value'), button = row.querySelector('.reveal-btn');
     input.type = visible ? 'text' : 'password';
+    button.hidden = !hide;
     button.textContent = visible ? 'Verbergen' : 'Anzeigen';
     button.setAttribute('aria-expanded', String(visible));
-    if (visible && $('hidePasswords').checked) revealTimers.set(row, setTimeout(() => setReveal(row, false), REVEAL_MS));
+    if (visible && hide) revealTimers.set(row, setTimeout(() => {
+      if (row.isConnected) setReveal(row, false);
+      else revealTimers.delete(row);
+    }, REVEAL_MS));
   }
   function hideAll() {
     if ($('hidePasswords').checked) for (const row of out.querySelectorAll('.pw-item')) setReveal(row, false);
@@ -271,7 +278,8 @@ function init() {
     const meta = element('div', 'pw-meta');
     meta.append(element('span', 'pw-index', `Passwort ${index}`), element('span', 'pw-entropy', `≈ ${Math.round(bits)} Bit`));
     const input = element('input', 'password-value');
-    const visible = !$('hidePasswords').checked;
+    const hide = $('hidePasswords').checked;
+    const visible = !hide;
     input.id = `password-value-${index}`; input.type = visible ? 'text' : 'password'; input.readOnly = true; input.value = pw;
     input.spellcheck = false; input.autocomplete = 'off';
     input.setAttribute('autocapitalize', 'off'); input.setAttribute('autocorrect', 'off');
@@ -281,7 +289,7 @@ function init() {
     for (let i = 1; i <= 5; i++) meter.appendChild(element('span', `meter-seg${i <= level ? ' filled' : ''}`));
     strengthInfo.append(meter, element('span', '', descriptions[level - 1]));
     const controls = element('div', 'pw-controls');
-    const reveal = element('button', 'text-btn reveal-btn', visible ? 'Verbergen' : 'Anzeigen'); reveal.type = 'button';
+    const reveal = element('button', 'text-btn reveal-btn', visible ? 'Verbergen' : 'Anzeigen'); reveal.type = 'button'; reveal.hidden = !hide;
     reveal.setAttribute('aria-controls', input.id); reveal.setAttribute('aria-expanded', String(visible));
     const copy = element('button', 'copy-btn', 'Kopieren'); copy.type = 'button'; copy.disabled = clipboardBusy; copy.setAttribute('aria-label', `Passwort ${index} kopieren`);
     controls.append(reveal, copy); actions.append(strengthInfo, controls); row.append(meta, input, actions);
@@ -346,19 +354,27 @@ function init() {
     } catch (_) { clipboardStatus.textContent = 'Überschreiben nicht möglich. Bitte im Betriebssystem leeren.'; }
     finally { setClipboardBusy(false); }
   }
-  for (const rule of ruleDefs) {
-    $(rule.id).addEventListener('change', () => {
-      if ($(rule.id).checked && !rule.sources.some(id => $(id).checked)) $(rule.sources[0]).checked = true;
-    });
-    // Removing the last source of a character group also removes its required rule.
-    for (const source of rule.sources) $(source).addEventListener('change', () => {
+  // A rule may enable its character source; disabling the last source removes
+  // the rule. Turning a rule off does not forbid an otherwise allowed character.
+  function syncRules(changedId) {
+    for (const rule of ruleDefs) {
+      if (changedId === rule.id && $(rule.id).checked && !rule.sources.some(id => $(id).checked)) {
+        $(rule.sources[0]).checked = true;
+      }
+    }
+    if (changedId === 'rEdge' && $('rEdge').checked && !$('lower').checked && !$('upper').checked) {
+      $('lower').checked = true;
+    }
+    for (const rule of ruleDefs) {
       if (!rule.sources.some(id => $(id).checked)) $(rule.id).checked = false;
-      if (!$('lower').checked && !$('upper').checked) $('rEdge').checked = false;
-    });
+    }
+    if (!$('lower').checked && !$('upper').checked) $('rEdge').checked = false;
   }
-  $('rEdge').addEventListener('change', () => {
-    if ($('rEdge').checked && !$('lower').checked && !$('upper').checked) $('lower').checked = true;
-  });
+  const ruleControls = new Set(['rEdge', ...ruleDefs.flatMap(rule => [rule.id, ...rule.sources])]);
+  for (const id of ruleControls) {
+    $(id).addEventListener('change', () => syncRules(id));
+  }
+  syncRules();
   form.addEventListener('input', () => { if (environmentOK() && stylesOK()) clearError(); });
   $('hidePasswords').addEventListener('change', syncVisibility);
   $('minEntropy').addEventListener('change', () => { if (environmentOK() && stylesOK()) clearError(); });
@@ -369,14 +385,20 @@ function init() {
     const button = event.target.closest('button'), row = button?.closest('.pw-item');
     if (!row || !event.isTrusted) return;
     checkIdle(); if (!row.isConnected) return;
-    if (button.classList.contains('reveal-btn')) setReveal(row, row.querySelector('.password-value').type === 'password');
+    if (button.classList.contains('reveal-btn') && $('hidePasswords').checked) setReveal(row, row.querySelector('.password-value').type === 'password');
     else if (button.classList.contains('copy-btn')) copyPassword(row, button);
   });
   for (const name of ['pointerdown', 'keydown', 'input']) document.addEventListener(name, activity, { passive: true });
   document.addEventListener('visibilitychange', () => { hideAll(); checkIdle(); });
   window.addEventListener('blur', hideAll);
   window.addEventListener('pagehide', () => { clearResults(''); clipboardStatus.textContent = ''; });
-  window.addEventListener('pageshow', event => { if (event.persisted) { clearResults(); $('minEntropy').checked = true; $('hidePasswords').checked = false; } });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) { clearResults(); $('minEntropy').checked = true; }
+    // Do not restore a previous hidden-output state on a new page visit.
+    $('hidePasswords').checked = false;
+    syncRules();
+    syncVisibility();
+  });
   $('minEntropy').checked = true;
   $('hidePasswords').checked = false;
   $('startup-note').hidden = true;

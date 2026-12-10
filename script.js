@@ -1,191 +1,376 @@
-const weakList = ["password","123456","qwerty","admin","letmein"];
+'use strict';
 
-const pwLength = document.getElementById("pwLength");
-const pwCount = document.getElementById("pwCount");
-const lower = document.getElementById("lower");
-const upper = document.getElementById("upper");
-const numbers = document.getElementById("numbers");
-const symN = document.getElementById("symN");
-const symNChars = document.getElementById("symNChars");
-const symO = document.getElementById("symO");
-const symOChars = document.getElementById("symOChars");
-const antiConfuse = document.getElementById("antiConfuse");
-const rL = document.getElementById("rL");
-const rU = document.getElementById("rU");
-const rN = document.getElementById("rN");
-const rS = document.getElementById("rS");
-const rEdge = document.getElementById("rEdge");
-const blacklist = document.getElementById("blacklist");
-const out = document.getElementById("out");
+// No dependencies, network requests or persistent application storage.
+const LIMIT = 250;
+const FIELD_LIMIT = 256;
+const MIN_LENGTH = 12;
+const MIN_BITS = 60;
+const REVEAL_MS = 30_000;
+const IDLE_MS = 5 * 60_000;
+const weakList = new Set(['password', '123456', 'qwerty', 'admin', 'letmein']);
+const ruleDefs = [
+  { id: 'rL', pool: 'lower', bit: 1, label: 'Kleinbuchstaben', sources: ['lower'] },
+  { id: 'rU', pool: 'upper', bit: 2, label: 'Großbuchstaben', sources: ['upper'] },
+  { id: 'rN', pool: 'num', bit: 4, label: 'Zahlen', sources: ['numbers'] },
+  { id: 'rS', pool: 'sym', bit: 8, label: 'Sonderzeichen', sources: ['symN', 'symO'] }
+];
 
-// Abhängigkeiten: Wenn Regel angehakt wird, obere Checkbox aktivieren
-rL.addEventListener("change", () => { if(rL.checked) lower.checked = true; });
-rU.addEventListener("change", () => { if(rU.checked) upper.checked = true; });
-rN.addEventListener("change", () => { if(rN.checked) numbers.checked = true; });
-rS.addEventListener("change", () => { if(rS.checked) symN.checked = true; });
-
-// --- Sicherer Zufallszahlengenerator ---
-// Liefert eine gleichverteilte Zufallszahl in [0, max) ohne Modulo-Bias.
-// Reines "% max" auf einer 32-Bit-Zahl bevorzugt leicht kleinere Werte,
-// wenn max kein Teiler von 2^32 ist. Bei kleinen Pools (z. B. 26 oder 70
-// Zeichen) ist das messbar und macht bestimmte Zeichen minimal
-// wahrscheinlicher – für einen Passwortgenerator ein unnötiges Leck.
-function secureRandomInt(max) {
-    const range = Math.floor(0xFFFFFFFF / max) * max;
-    let x;
-    do {
-        x = crypto.getRandomValues(new Uint32Array(1))[0];
-    } while (x >= range);
-    return x % max;
+class SettingsError extends Error {
+  constructor(message, field) { super(message); this.field = field; }
+}
+function fail(message, field) { throw new SettingsError(message, field); }
+function isAllowedSymbol(char) {
+  return typeof char === 'string' && char.length === 1 && /^[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]$/.test(char);
+}
+function validateSettings(raw) {
+  const { len, count, expert, unique, edge } = raw;
+  const min = expert ? 1 : MIN_LENGTH;
+  if (!Number.isInteger(len) || len < min || len > LIMIT) fail(`Länge: Bitte gib eine ganze Zahl zwischen ${min} und ${LIMIT} ein.`, 'pwLength');
+  if (!Number.isInteger(count) || count < 1 || count > LIMIT) fail('Anzahl: Bitte gib eine ganze Zahl zwischen 1 und 250 ein.', 'pwCount');
+  for (const id of ['symNChars', 'symOChars', 'blacklist']) {
+    if (typeof raw[id] !== 'string' || raw[id].length > FIELD_LIMIT) fail('Maximal 256 Zeichen pro Eingabefeld.', id);
+  }
+  for (const [toggle, id] of [['symN', 'symNChars'], ['symO', 'symOChars']]) {
+    if (raw[toggle] && ![...raw[id]].every(isAllowedSymbol)) fail('Nur sichtbare ASCII-Sonderzeichen sind erlaubt; keine Buchstaben, Zahlen, Leer- oder Unicode-Zeichen.', id);
+  }
+  if (!/^[\x21-\x7E]*$/.test(raw.blacklist) || [...raw.blacklist].some(c => c.charCodeAt(0) < 33 || c.charCodeAt(0) > 126)) fail('Der Ausschluss darf nur sichtbare ASCII-Zeichen enthalten.', 'blacklist');
+  const banned = new Set([...raw.blacklist, ...(raw.antiConfuse ? 'lI0O' : '')]);
+  const clean = chars => [...new Set([...chars].filter(c => !banned.has(c)))];
+  const pools = {
+    lower: clean(raw.lower ? 'abcdefghijklmnopqrstuvwxyz' : ''),
+    upper: clean(raw.upper ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' : ''),
+    num: clean(raw.numbers ? '0123456789' : ''),
+    sym: clean((raw.symN ? raw.symNChars : '') + (raw.symO ? raw.symOChars : ''))
+  };
+  let required = 0;
+  for (const rule of ruleDefs) {
+    if (!raw[rule.id]) continue;
+    if (!pools[rule.pool].length) fail(`Die Regel für ${rule.label} kann nicht erfüllt werden. Aktiviere die Zeichengruppe oder ändere den Ausschluss.`, rule.id);
+    required |= rule.bit;
+  }
+  const chars = new Map();
+  for (const rule of ruleDefs) {
+    for (const char of pools[rule.pool]) chars.set(char, rule.bit);
+  }
+  if (!chars.size) fail('Es sind keine Zeichen verfügbar. Wähle mindestens eine Zeichengruppe oder ändere den Ausschluss.', 'lower');
+  if (edge && !pools.lower.length && !pools.upper.length) fail('Für den Anfang und das Ende muss mindestens ein Buchstabe verfügbar sein.', 'rEdge');
+  return { len, count, chars, required, edge, expert, unique };
 }
 
-function randChar(str){
-    return str[secureRandomInt(str.length)];
-}
-
-// Sicheres Fisher-Yates-Shuffle mit dem CSPRNG.
-// Das Original nutzte `array.sort(() => Math.random() - 0.5)`. Zwei Probleme
-// damit: Math.random() ist kein kryptographisch sicherer Generator (bei V8
-// z. B. aus wenigen Ausgaben rekonstruierbar) und untergräbt damit die
-// crypto.getRandomValues()-Zeichenwahl von vorher. Zusätzlich erzeugt diese
-// Sortier-Methode keine echte Gleichverteilung aller Permutationen, sondern
-// bevorzugt je nach Sortieralgorithmus bestimmte Anordnungen.
-function secureShuffle(arr){
-    for (let i = arr.length - 1; i > 0; i--) {
-        const j = secureRandomInt(i + 1);
-        [arr[i], arr[j]] = [arr[j], arr[i]];
+// Count all valid strings exactly with dynamic programming. Each state describes
+// a position and the rules that still need to be satisfied. The edge rule is
+// incorporated before drawing any characters; nothing is overwritten afterwards.
+function makeGenerator({ len, chars, required, edge }) {
+  function groupCharacters(lettersOnly) {
+    const groups = new Map();
+    for (const [char, mask] of chars) {
+      if (lettersOnly && !(mask & 3)) continue;
+      const relevant = mask & required;
+      if (!groups.has(relevant)) groups.set(relevant, []);
+      groups.get(relevant).push(char);
     }
-    return arr;
+    return [...groups].map(([mask, values]) => ({ mask, values, size: BigInt(values.length) }));
+  }
+  const allGroups = groupCharacters(false);
+  const letterGroups = groupCharacters(true);
+  const options = Array.from({ length: len }, (_, pos) => edge && (pos === 0 || pos === len - 1) ? letterGroups : allGroups);
+  const dp = Array.from({ length: len + 1 }, () => Array(16).fill(0n));
+  dp[len][0] = 1n;
+  for (let pos = len - 1; pos >= 0; pos--) {
+    for (let missing = 0; missing < 16; missing++) {
+      for (const group of options[pos]) {
+        dp[pos][missing] += group.size * dp[pos + 1][missing & ~group.mask];
+      }
+    }
+  }
+  const total = dp[0][required];
+  function fromRank(rank) {
+    if (typeof rank !== 'bigint' || rank < 0n || rank >= total) throw new RangeError('Ungültiger Rang');
+    let missing = required;
+    const password = [];
+    for (let pos = 0; pos < len; pos++) {
+      for (const group of options[pos]) {
+        const remaining = missing & ~group.mask;
+        const suffixes = dp[pos + 1][remaining];
+        const block = group.size * suffixes;
+        if (rank >= block) { rank -= block; continue; }
+        password.push(group.values[Number(rank / suffixes)]);
+        rank %= suffixes;
+        missing = remaining;
+        break;
+      }
+    }
+    return password.join('');
+  }
+  return { total, fromRank, draw() { return fromRank(secureRandomBelow(total)); } };
 }
 
-function generate(){
-    out.innerHTML = "";
-
-    const len = +pwLength.value;
-    const cnt = +pwCount.value;
-
-    let pools = {
-        lower: lower.checked ? "abcdefghijklmnopqrstuvwxyz" : "",
-        upper: upper.checked ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ" : "",
-        num: numbers.checked ? "0123456789" : "",
-        sym: (symN.checked ? symNChars.value : "") + (symO.checked ? symOChars.value : "")
-    };
-
-    // blacklist entfernen
-    const ban = blacklist.value;
-    for (let k in pools) {
-        pools[k] = [...pools[k]].filter(c => !ban.includes(c)).join("");
-    }
-
-    // Abschreibsicher
-    if (antiConfuse.checked) {
-        const antiConfuseChars = "lI0O";
-        for (let k in pools) pools[k] = [...pools[k]].filter(c => !antiConfuseChars.includes(c)).join("");
-    }
-
-    const allPool = pools.lower + pools.upper + pools.num + pools.sym;
-    if (!allPool) return alert("Kein Zeichenvorrat übrig!");
-
-    // Prüfen ob Länge genug für Regeln ist
-    const rulesCount = [rL,rU,rN,rS].filter(c => c.checked).length;
-    if (len < rulesCount) return alert(`Länge muss mindestens ${rulesCount} sein, um alle Regeln zu erfüllen!`);
-
-    for (let i = 0; i < cnt; i++) {
-        const pw = buildPassword(len, pools, allPool);
-        render(i + 1, pw, allPool.length);
-    }
+// Rejection sampling on arbitrary-size integers using the browser's CSPRNG.
+// This produces an unbiased rank in [0, max), without modulo bias.
+function secureRandomBelow(max, random = globalThis.crypto) {
+  if (max <= 0n) throw new RangeError('Ungültiger Zufallsbereich');
+  if (max === 1n) return 0n;
+  const bits = (max - 1n).toString(2).length;
+  const bytes = new Uint8Array(Math.ceil(bits / 8));
+  const mask = 255 >>> (bytes.length * 8 - bits);
+  let value;
+  do {
+    random.getRandomValues(bytes);
+    bytes[0] &= mask;
+    value = 0n;
+    for (const byte of bytes) value = (value << 8n) | BigInt(byte);
+  } while (value >= max);
+  bytes.fill(0);
+  return value;
 }
 
-function buildPassword(len, pools, all){
-    let pw = [];
+function entropy(total) {
+  if (total <= 0n) throw new RangeError('Leerer Suchraum');
+  // Avoid converting large integers directly to Number (would overflow).
+  const binary = total.toString(2);
+  const head = binary.slice(0, 52);
+  return binary.length - head.length + Math.log2(parseInt(head, 2));
+}
+function strength(bits) {
+  if (bits < 40) return 1;
+  if (bits < 60) return 2;
+  if (bits < 80) return 3;
+  if (bits < 112) return 4;
+  return 5;
+}
+function hasWeakPattern(pw) {
+  return weakList.has(pw.toLowerCase()) || /(.)(?:\1){4,}/u.test(pw);
+}
 
-    // mind. ein Zeichen jeder Regel
-    if (rL.checked && pools.lower) pw.push(randChar(pools.lower));
-    if (rU.checked && pools.upper) pw.push(randChar(pools.upper));
-    if (rN.checked && pools.num) pw.push(randChar(pools.num));
-    if (rS.checked && pools.sym) pw.push(randChar(pools.sym));
+// Sample ranks without replacement via a sparse Fisher-Yates shuffle.
+// This is bounded by the requested count; there is no duplicate-retry loop.
+function* distinctRanks(total, count, below = secureRandomBelow) {
+  if (!Number.isInteger(count) || count < 1 || BigInt(count) > total) throw new RangeError('Zu wenige unterschiedliche Passwörter');
+  const swaps = new Map();
+  let remaining = total;
+  for (let i = 0; i < count; i++) {
+    const index = below(remaining);
+    const last = remaining - 1n;
+    const selected = swaps.get(index) ?? index;
+    if (index !== last) swaps.set(index, swaps.get(last) ?? last);
+    swaps.delete(last);
+    remaining--;
+    yield selected;
+  }
+}
+function evaluate(settings, total) {
+  if (!total) fail('Die gewählte Länge reicht für diese Kombination aus Regeln und Zeichenvorrat nicht aus. Erhöhe die Länge oder lockere eine Regel.', 'pwLength');
+  if (total < 2n) fail('Nur ein einziges Passwort ist möglich. Erhöhe den Zeichenvorrat oder lockere die Regeln.', 'pwLength');
+  if (settings.unique && BigInt(settings.count) > total) fail('Es sind weniger unterschiedliche Passwörter möglich als angefordert.', 'pwCount');
+  const effective = settings.unique ? total - BigInt(settings.count) + 1n : total;
+  // Use exact integer comparisons for policy decisions; the log is just display.
+  const weak = effective < (1n << BigInt(MIN_BITS)) || settings.len < MIN_LENGTH;
+  if (weak && !settings.expert) fail('Die gewählten Einstellungen erzeugen zu schwache Passwörter. Erhöhe Länge oder Zeichenvorrat (mindestens 60 Bit).', 'pwLength');
+  return { bits: entropy(effective), weak };
+}
+function trustedEnvironment(secure, topLevel, random) {
+  return secure === true && topLevel === true && typeof random?.getRandomValues === 'function';
+}
 
-    // restliche Länge zufällig aus allen Pools
-    while (pw.length < len) {
-        pw.push(randChar(all));
+function init() {
+  const $ = id => document.getElementById(id);
+  const form = $('settings'), out = $('out'), formError = $('form-error');
+  const status = $('status'), clearButton = $('clear-results');
+  const generateButton = form.querySelector('button[type="submit"]');
+  const clipboardButton = $('clear-clipboard'), clipboardStatus = $('clipboard-status');
+  const revealTimers = new Map(), copyTimers = new Map();
+  let idleTimer, lastActivity = 0, lastMonotonic = 0, generation = 0;
+  let clipboardBusy = false;
+  const environmentOK = () => trustedEnvironment(window.isSecureContext, window.top === window.self, globalThis.crypto);
+  const stylesOK = () => window.getComputedStyle(document.documentElement).getPropertyValue('--pw-style-ready').trim() === '1';
+  const canWrite = () => typeof navigator.clipboard?.writeText === 'function';
+  function setClipboardBusy(busy) {
+    clipboardBusy = busy;
+    clipboardButton.disabled = busy || !environmentOK() || !canWrite();
+    for (const button of out.querySelectorAll('.copy-btn')) button.disabled = busy;
+  }
+  function announce(message) { status.textContent = message; }
+  function showError(message, id) {
+    formError.textContent = message;
+    formError.hidden = false;
+    if (id) { const field = $(id); field.setAttribute('aria-invalid', 'true'); field.focus(); }
+  }
+  function clearError() {
+    formError.hidden = true;
+    formError.textContent = '';
+    for (const field of form.querySelectorAll('[aria-invalid]')) field.removeAttribute('aria-invalid');
+  }
+  function setReveal(row, visible) {
+    clearTimeout(revealTimers.get(row)); revealTimers.delete(row);
+    const input = row.querySelector('.password-value'), button = row.querySelector('.reveal-btn');
+    input.type = visible ? 'text' : 'password';
+    button.textContent = visible ? 'Verbergen' : 'Anzeigen';
+    button.setAttribute('aria-expanded', String(visible));
+    if (visible) revealTimers.set(row, setTimeout(() => setReveal(row, false), REVEAL_MS));
+  }
+  function hideAll() { for (const row of out.querySelectorAll('.pw-item')) setReveal(row, false); }
+  function clearResults(message = 'Passwörter aus der Anzeige entfernt. Die Zwischenablage bleibt unverändert.') {
+    generation++;
+    clearTimeout(idleTimer); lastActivity = 0; lastMonotonic = 0;
+    for (const timer of revealTimers.values()) clearTimeout(timer);
+    for (const timer of copyTimers.values()) clearTimeout(timer);
+    revealTimers.clear(); copyTimers.clear();
+    for (const field of out.querySelectorAll('.password-value')) field.value = '';
+    out.replaceChildren();
+    for (const id of ['results-scroll', 'results-body']) {
+      const area = $(id);
+      if (area) area.scrollTop = 0;
     }
-
-    // Mischung (kryptographisch sicher, siehe secureShuffle)
-    pw = secureShuffle(pw);
-
-    // rEdge: erster und letzter Buchstabe
-    if (rEdge.checked) {
-        const letters = pools.lower + pools.upper;
-        if (letters.length > 0) {
-            pw[0] = randChar(letters);
-            pw[pw.length - 1] = randChar(letters);
-        }
+    $('empty-state').hidden = false;
+    $('entropy-note').hidden = true;
+    $('weak-note').hidden = true; $('weak-note').textContent = '';
+    clearButton.hidden = true;
+    $('result-summary').textContent = 'Bereit zur Generierung';
+    if (message) announce(message);
+  }
+  function inactiveFor() { return Math.max(Date.now() - lastActivity, performance.now() - lastMonotonic); }
+  function checkIdle() {
+    clearTimeout(idleTimer);
+    if (!lastActivity) return;
+    const remaining = IDLE_MS - inactiveFor();
+    if (remaining <= 0) clearResults('Passwörter nach 5 Minuten Inaktivität aus der Anzeige entfernt.');
+    else idleTimer = setTimeout(checkIdle, remaining);
+  }
+  function activity(event) {
+    if (event && !event.isTrusted) return;
+    if (!out.childElementCount || document.hidden) return;
+    // Do not renew an already expired session after throttled background timers.
+    if (lastActivity && inactiveFor() >= IDLE_MS) { checkIdle(); return; }
+    lastActivity = Date.now(); lastMonotonic = performance.now(); checkIdle();
+  }
+  function syncExpert() {
+    $('pwLength').min = $('expert').checked ? '1' : String(MIN_LENGTH);
+    $('length-help').textContent = $('expert').checked
+      ? 'Expertenmodus: Länge 1–250, Anzahl 1–250. Schwache Ergebnisse werden ausdrücklich markiert; ein deterministischer Suchraum wird abgelehnt.'
+      : 'Länge: 12–250, Anzahl: 1–250. Mindestens 60 Bit Zufallsentropie erforderlich.';
+  }
+  function readSettings() {
+    const raw = { len: $('pwLength').valueAsNumber, count: $('pwCount').valueAsNumber, edge: $('rEdge').checked };
+    for (const id of ['lower','upper','numbers','symN','symO','antiConfuse','rL','rU','rN','rS','expert','unique']) raw[id] = $(id).checked;
+    for (const id of ['symNChars','symOChars','blacklist']) raw[id] = $(id).value;
+    return validateSettings(raw);
+  }
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function render(index, pw, bits) {
+    const weak = hasWeakPattern(pw), level = strength(bits);
+    const descriptions = ['Sehr schwach', 'Schwach', 'Mittel', 'Stark', 'Sehr stark'];
+    const row = element('div', 'pw-item'); row.setAttribute('role', 'listitem'); row.dataset.index = String(index);
+    const meta = element('div', 'pw-meta');
+    meta.append(element('span', 'pw-index', `Passwort ${index}`), element('span', 'pw-entropy', `≈ ${Math.round(bits)} Bit`));
+    const input = element('input', 'password-value');
+    input.id = `password-value-${index}`; input.type = 'password'; input.readOnly = true; input.value = pw;
+    input.spellcheck = false; input.autocomplete = 'off';
+    input.setAttribute('autocapitalize', 'off'); input.setAttribute('autocorrect', 'off');
+    input.setAttribute('aria-label', `Passwort ${index}`);
+    const actions = element('div', 'pw-actions'), strengthInfo = element('div', `strength-info lvl-${level}`);
+    const meter = element('div', 'meter'); meter.setAttribute('aria-hidden', 'true');
+    for (let i = 1; i <= 5; i++) meter.appendChild(element('span', `meter-seg${i <= level ? ' filled' : ''}`));
+    strengthInfo.append(meter, element('span', '', descriptions[level - 1]));
+    const controls = element('div', 'pw-controls');
+    const reveal = element('button', 'text-btn reveal-btn', 'Anzeigen'); reveal.type = 'button';
+    reveal.setAttribute('aria-controls', input.id); reveal.setAttribute('aria-expanded', 'false');
+    const copy = element('button', 'copy-btn', 'Kopieren'); copy.type = 'button'; copy.disabled = clipboardBusy; copy.setAttribute('aria-label', `Passwort ${index} kopieren`);
+    controls.append(reveal, copy); actions.append(strengthInfo, controls); row.append(meta, input, actions);
+    if (weak) row.appendChild(element('p', 'pw-warning', 'Auffälliges Muster erkannt. Diese Warnung ist unabhängig von der berechneten Zufallsentropie.'));
+    return row;
+  }
+  function generate() {
+    clearError(); clearResults(''); clipboardStatus.textContent = '';
+    if (!environmentOK()) { showError('Passwortgenerierung ist nur in einem sicheren Browserkontext und außerhalb eingebetteter Webseiten möglich.'); return; }
+    if (!stylesOK()) { showError('Die Design-Datei konnte nicht geladen oder verifiziert werden. Bitte lade alle drei Dateien gemeinsam neu.'); return; }
+    try {
+      const settings = readSettings(), generator = makeGenerator(settings);
+      const { bits, weak } = evaluate(settings, generator.total);
+      const fragment = document.createDocumentFragment();
+      const ranks = settings.unique ? distinctRanks(generator.total, settings.count) : null;
+      for (let i = 1; i <= settings.count; i++) {
+        fragment.appendChild(render(i, ranks ? generator.fromRank(ranks.next().value) : generator.draw(), bits));
+      }
+      out.replaceChildren(fragment);
+      $('empty-state').hidden = true; $('entropy-note').hidden = false; clearButton.hidden = false;
+      $('weak-note').hidden = !weak;
+      $('weak-note').textContent = weak ? 'WARNUNG: Expertenmodus mit schwachen Einstellungen. Nicht für schützenswerte Konten verwenden.' : '';
+      $('result-summary').textContent = `${settings.count === 1 ? '1 Passwort' : `${settings.count} Passwörter`} · ${settings.len} Zeichen je Passwort`;
+      announce(`${settings.count === 1 ? 'Ein Passwort wurde' : `${settings.count} Passwörter wurden`} generiert.`);
+      activity();
+    } catch (error) {
+      if (error instanceof SettingsError) showError(error.message, error.field);
+      else showError('Die Passwörter konnten nicht erstellt werden. Bitte versuche es erneut oder verwende einen aktuellen Browser.');
     }
-
-    return pw.join("");
+  }
+  async function copyPassword(row, button) {
+    checkIdle();
+    if (!row.isConnected || !environmentOK() || clipboardBusy) return;
+    const id = generation, input = row.querySelector('.password-value'), index = row.dataset.index;
+    if (!input.value) return;
+    setClipboardBusy(true);
+    try {
+      if (!canWrite()) throw new Error('Clipboard unavailable');
+      // Read only at the user action; no persistent secondary password variable.
+      await navigator.clipboard.writeText(input.value);
+      if (id !== generation || !row.isConnected) return;
+      button.textContent = 'Kopiert'; button.classList.add('copied');
+      clipboardStatus.textContent = `Passwort ${index} wurde kopiert. Ein Zwischenablageverlauf kann es weiterhin speichern.`;
+      clearTimeout(copyTimers.get(button));
+      copyTimers.set(button, setTimeout(() => {
+        button.textContent = 'Kopieren'; button.classList.remove('copied'); copyTimers.delete(button);
+      }, 2000));
+    } catch (_) {
+      if (id !== generation || !row.isConnected) return;
+      clipboardStatus.textContent = 'Automatisches Kopieren nicht möglich. Klicke auf Anzeigen und kopiere das Passwort manuell.';
+    } finally { setClipboardBusy(false); }
+  }
+  async function overwriteClipboard() {
+    if (!environmentOK() || !canWrite()) { clipboardStatus.textContent = 'Zwischenablage im Betriebssystem manuell leeren.'; return; }
+    if (clipboardBusy) return;
+    setClipboardBusy(true);
+    try {
+      await navigator.clipboard.writeText('');
+      clipboardStatus.textContent = 'Aktueller Zwischenablageinhalt überschrieben. Ältere Verlaufseinträge werden dadurch nicht gelöscht.';
+    } catch (_) { clipboardStatus.textContent = 'Überschreiben nicht möglich. Bitte im Betriebssystem leeren.'; }
+    finally { setClipboardBusy(false); }
+  }
+  for (const rule of ruleDefs) $(rule.id).addEventListener('change', () => {
+    if ($(rule.id).checked && !rule.sources.some(id => $(id).checked)) $(rule.sources[0]).checked = true;
+  });
+  form.addEventListener('input', () => { if (environmentOK() && stylesOK()) clearError(); });
+  $('expert').addEventListener('change', syncExpert);
+  form.addEventListener('submit', event => { event.preventDefault(); generate(); });
+  clearButton.addEventListener('click', () => { clearResults(); generateButton.focus(); });
+  clipboardButton.addEventListener('click', event => { if (event.isTrusted) overwriteClipboard(); });
+  out.addEventListener('click', event => {
+    const button = event.target.closest('button'), row = button?.closest('.pw-item');
+    if (!row || !event.isTrusted) return;
+    checkIdle(); if (!row.isConnected) return;
+    if (button.classList.contains('reveal-btn')) setReveal(row, row.querySelector('.password-value').type === 'password');
+    else if (button.classList.contains('copy-btn')) copyPassword(row, button);
+  });
+  for (const name of ['pointerdown', 'keydown', 'input']) document.addEventListener(name, activity, { passive: true });
+  document.addEventListener('visibilitychange', () => { hideAll(); checkIdle(); });
+  window.addEventListener('blur', hideAll);
+  window.addEventListener('pagehide', () => { clearResults(''); clipboardStatus.textContent = ''; });
+  window.addEventListener('pageshow', event => { if (event.persisted) { clearResults(); $('expert').checked = false; syncExpert(); } });
+  $('expert').checked = false;
+  syncExpert();
+  $('startup-note').hidden = true;
+  if (!environmentOK()) showError('Sicherer Browserkontext erforderlich. Öffne die Seite direkt über HTTPS oder einen lokalen Webserver (localhost).');
+  else if (!stylesOK()) showError('Die Design-Datei konnte nicht geladen oder verifiziert werden. Die Generierung bleibt zur Sicherheit deaktiviert.');
+  else { generateButton.disabled = false; clipboardButton.disabled = !canWrite(); }
 }
 
-function entropy(len, poolSize) {
-    return Math.round(len * Math.log2(poolSize));
-}
-
-function strength(pw) {
-    let s = 0;
-    if (pw.length >= 12) s++;
-    if (pw.length >= 20) s++;
-    if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++;
-    if (/[0-9]/.test(pw)) s++;
-    if (/[^a-zA-Z0-9]/.test(pw)) s++;
-    return Math.min(s,5);
-}
-
-function leaked(pw) {
-    const low = pw.toLowerCase();
-    if (weakList.includes(low)) return true;
-    if (/(.)\1{4,}/.test(pw)) return true;
-    return false;
-}
-
-function render(i, pw, poolSize){
-    const lvl = strength(pw);
-    const isLeaked = leaked(pw);
-
-    const row = document.createElement("div");
-    row.className = "pw-item";
-
-    const idxDiv = document.createElement("div");
-    idxDiv.className = "pw-index";
-    idxDiv.textContent = `${i}`;
-
-    const pwInput = document.createElement("input");
-    pwInput.readOnly = true;
-    pwInput.value = pw;
-
-    const meter = document.createElement("div");
-    meter.className = "meter";
-    for (let s = 1; s <= 5; s++) {
-        const seg = document.createElement("span");
-        seg.className = "meter-seg" + (s <= lvl ? ` filled lvl-${lvl}` : "");
-        meter.appendChild(seg);
-    }
-
-    const infoDiv = document.createElement("div");
-    infoDiv.className = "small" + (isLeaked ? " leaked" : "");
-    infoDiv.textContent = `${entropy(pw.length, poolSize)} Bit${isLeaked ? " ⚠" : ""}`;
-
-    const btn = document.createElement("button");
-    btn.className = "copy-btn";
-    btn.textContent = "Kopieren";
-    btn.onclick = () => {
-        navigator.clipboard.writeText(pw);
-        btn.textContent = "Kopiert";
-        btn.classList.add("copied");
-        setTimeout(() => {
-            btn.textContent = "Kopieren";
-            btn.classList.remove("copied");
-        }, 1200);
-    };
-
-    row.append(idxDiv, pwInput, meter, infoDiv, btn);
-    out.appendChild(row);
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { makeGenerator, secureRandomBelow, entropy, strength, hasWeakPattern, isAllowedSymbol, validateSettings, evaluate, distinctRanks, trustedEnvironment, SettingsError };
+} else if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  else init();
 }

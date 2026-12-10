@@ -1,81 +1,127 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Passwortgenerator V5.5</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha384-jA0/aoBxTb7AbVes7PvGIbHGYaj3g09YLvos1rR06aPT92KzHa4tCYTWLAA/Y+yl'; style-src 'self'; connect-src 'none'; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; media-src 'none'; manifest-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Passwortgenerator</title>
+  <link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTUiIGZpbGw9IiMzMTVkOTEiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iNC41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMiAyOVYyMWExMCAxMCAwIDAgMSAyMCAwdjgiLz48cmVjdCB4PSIxNiIgeT0iMjkiIHdpZHRoPSIzMiIgaGVpZ2h0PSIyNCIgcng9IjYiLz48cGF0aCBkPSJNMzIgNDB2NSIvPjwvZz48L3N2Zz4=">
+  <link rel="stylesheet" href="style.css?v=ac159d3e93a4c186" integrity="sha384-ItQhO+lV8aIEZNFY8WMLqrYpdYlZtskBwueqgp8BOs+HjrB2tThujL+2bb0FeXBr">
+  <script src="script.js?v=9b8594c4fcb6279b" integrity="sha384-jA0/aoBxTb7AbVes7PvGIbHGYaj3g09YLvos1rR06aPT92KzHa4tCYTWLAA/Y+yl" defer></script>
 </head>
 <body>
-
-<div class="console">
-
-  <header class="console-header">
-    <div class="header-left">
-      <span class="prompt-glyph">&gt;_</span>
-      <div>
+  <p id="style-load-error" role="alert"><strong>Die Design-Datei konnte nicht geladen werden.</strong> Bitte alle drei Dateien gemeinsam entpacken und die Seite über GitHub Pages (HTTPS) oder einen lokalen Webserver öffnen. Eine Vorschau der einzelnen HTML-Datei reicht nicht aus. Falls die Seite online ist, lade sie ohne Cache neu.</p>
+  <main class="workspace">
+    <header class="page-header">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="14" width="18" height="14" rx="4"/><path d="M11 14V9a5 5 0 0 1 10 0v5"/><circle cx="16" cy="20" r="1.5"/><path d="M16 21.5V24"/></svg>
+      </div>
+      <div class="header-copy">
         <h1>Passwortgenerator</h1>
-        <p class="subtitle">Lokal generiert &middot; CSPRNG &middot; keine &Uuml;bertragung</p>
+        <p>Individuelle Passwörter. Sicher und lokal erstellt.</p>
       </div>
+      <div class="privacy-note">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.5 3 7.5 7.5 9.5 4.5-2 7.5-5 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>Passwörter bleiben lokal</span>
+      </div>
+    </header>
+
+    <div class="workspace-grid">
+      <section class="panel settings-panel" aria-labelledby="settings-title">
+        <div class="panel-heading">
+          <h2 id="settings-title">Einstellungen</h2>
+          <p>Lege fest, wie deine Passwörter aufgebaut sind.</p>
+        </div>
+        <form id="settings" novalidate autocomplete="off">
+          <div class="settings-fields">
+            <div class="settings-column">
+              <fieldset class="field-group dimensions">
+                <legend>Umfang</legend>
+                <div class="field-row">
+                  <label class="num-field" for="pwLength"><span class="field-label">Länge</span><input id="pwLength" type="number" value="24" min="12" max="250" step="1" required inputmode="numeric"></label>
+                  <label class="num-field" for="pwCount"><span class="field-label">Anzahl</span><input id="pwCount" type="number" value="1" min="1" max="250" step="1" required inputmode="numeric"></label>
+                </div>
+                <p class="field-help" id="length-help">Länge: 12–250, Anzahl: 1–250. Mindestens 60 Bit Zufallsentropie erforderlich.</p>
+                <label class="check-row"><input type="checkbox" id="unique" checked><span>Nur unterschiedliche Passwörter</span></label>
+                <label class="check-row"><input type="checkbox" id="expert" autocomplete="off"><span>Expertenmodus: schwache Einstellungen erlauben<span class="row-help">Nur für Altsysteme. Kann leicht erratbare Passwörter erzeugen.</span></span></label>
+              </fieldset>
+
+              <fieldset class="field-group">
+                <legend>Regeln</legend>
+                <label class="check-row"><input type="checkbox" id="rL" checked><span>Mind. 1 Kleinbuchstabe</span></label>
+                <label class="check-row"><input type="checkbox" id="rU" checked><span>Mind. 1 Großbuchstabe</span></label>
+                <label class="check-row"><input type="checkbox" id="rN" checked><span>Mind. 1 Zahl</span></label>
+                <label class="check-row"><input type="checkbox" id="rS" checked><span>Mind. 1 Sonderzeichen</span></label>
+                <label class="check-row"><input type="checkbox" id="rEdge"><span>Beginnt und endet mit Buchstabe</span></label>
+              </fieldset>
+            </div>
+            <div class="settings-column">
+              <fieldset class="field-group">
+                <legend>Zeichenvorrat</legend>
+                <label class="check-row"><input type="checkbox" id="lower" checked><span>Kleinbuchstaben</span><span class="char-hint">a–z</span></label>
+                <label class="check-row"><input type="checkbox" id="upper" checked><span>Großbuchstaben</span><span class="char-hint">A–Z</span></label>
+                <label class="check-row"><input type="checkbox" id="numbers" checked><span>Zahlen</span><span class="char-hint">0–9</span></label>
+                <div class="symbol-setting">
+                  <label class="check-row"><input type="checkbox" id="symN" checked><span>Normale Sonderzeichen</span></label>
+                  <input id="symNChars" maxlength="256" autocomplete="off" class="char-input indented" type="text" value="!#$%&amp;-=+?" aria-label="Normale Sonderzeichen bearbeiten" spellcheck="false" autocapitalize="off" autocorrect="off">
+                </div>
+                <div class="symbol-setting">
+                  <label class="check-row"><input type="checkbox" id="symO"><span>Andere Sonderzeichen</span></label>
+                  <input id="symOChars" maxlength="256" autocomplete="off" class="char-input indented" type="text" value="@^*()_[]{};:,.&lt;&gt;" aria-label="Andere Sonderzeichen bearbeiten" spellcheck="false" autocapitalize="off" autocorrect="off">
+                </div>
+                <p class="field-help">Nur sichtbare ASCII-Sonderzeichen, keine Buchstaben, Zahlen, Leer- oder Unicode-Zeichen.</p>
+                <label class="check-row anti-confuse"><input type="checkbox" id="antiConfuse"><span>Abschreibsicher<span class="row-help">Ähnliche Zeichen ausschließen: <span class="char-hint">l I 0 O</span></span></span></label>
+              </fieldset>
+
+              <fieldset class="field-group exclusion">
+                <legend>Ausschluss</legend>
+                <label class="field-label" for="blacklist">Verbotene Zeichen</label>
+                <input id="blacklist" maxlength="256" autocomplete="off" class="char-input" type="text" placeholder='z. B. &quot;&#39;\|`' spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="blacklist-help">
+                <p id="blacklist-help" class="field-help">Diese sichtbaren ASCII-Zeichen werden nicht verwendet.</p>
+              </fieldset>
+            </div>
+          </div>
+          <p id="startup-note" class="form-error">Sicherheitsprüfung wird geladen. Bleibt die Schaltfläche deaktiviert, konnten die Programmdateien möglicherweise nicht geladen oder verifiziert werden. Lade alle drei Dateien gemeinsam neu und öffne die Seite über HTTPS oder localhost.</p>
+          <div id="form-error" class="form-error" role="alert" hidden></div>
+          <button type="submit" class="generate-btn" disabled>Passwörter generieren</button>
+        </form>
+        <noscript><p class="form-error">JavaScript ist deaktiviert. Ohne JavaScript werden keine Passwörter erzeugt.</p></noscript>
+      </section>
+
+      <section class="panel results-panel" aria-labelledby="results-title">
+        <div class="panel-heading results-heading">
+          <div><h2 id="results-title">Deine Passwörter</h2><p id="result-summary">Bereit zur Generierung</p></div>
+          <button id="clear-results" class="text-btn" type="button" hidden>Leeren</button>
+        </div>
+        <div class="results-body" id="results-body">
+          <p id="weak-note" class="form-error" hidden></p>
+          <div class="results-scroll" id="results-scroll" role="region" aria-label="Passwortliste" tabindex="0">
+            <div id="empty-state" class="empty-state">
+              <div class="empty-icon" aria-hidden="true"><svg width="43" height="43" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="9" width="38" height="30" rx="6"/><path d="M5 18h38"/><path d="M14 13.5h.01M19 13.5h.01" stroke-width="2.5"/><path d="M16 25v8m-3.5-6 7 4m0-4-7 4M26 25v8m-3.5-6 7 4m0-4-7 4M34 33h3"/></svg></div>
+              <h3>Noch keine Passwörter</h3>
+              <p>Wähle deine Einstellungen und generiere deine ersten Passwörter.</p>
+            </div>
+            <div id="out" class="password-list" role="list" aria-label="Generierte Passwörter"></div>
+            <p id="entropy-note" class="entropy-note" hidden>Die Entropie (log₂ der möglichen Ergebnisse) beschreibt den Zufall des Generators, nicht die Sicherheit eines Kontos. Bei eindeutigen Serien wird konservativ der kleinste verbleibende Suchraum angezeigt. Musterwarnungen sind separat.</p>
+          </div>
+          <div class="clipboard-tools">
+            <p id="clipboard-note" class="field-help">Kopierte Passwörter können im Zwischenablageverlauf oder in synchronisierten Zwischenablagen bleiben. Leeren überschreibt nur den aktuellen Inhalt; frühere Einträge werden nicht gelöscht.</p>
+            <button type="button" class="text-btn" id="clear-clipboard" disabled aria-describedby="clipboard-note">Zwischenablage überschreiben</button>
+            <p id="clipboard-status" class="field-help" role="status" aria-live="polite"></p>
+          </div>
+          <div class="results-footnote">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
+            <p>Die Zufallszahlen entstehen mit der kryptografischen Zufallsquelle deines Browsers. Verwende für jedes Konto ein eigenes Passwort. Angezeigte Werte werden nach 30 Sekunden wieder verdeckt und nach 5 Minuten Inaktivität aus der Anzeige entfernt.</p>
+          </div>
+        </div>
+        <p id="status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+      </section>
     </div>
-    <span class="version-tag">v5.5</span>
-  </header>
-
-  <div class="panel">
-
-    <section class="field-group">
-      <div class="field-row">
-        <label class="num-field">
-          <span class="field-label">L&auml;nge</span>
-          <input id="pwLength" type="number" value="16" min="1" max="250">
-        </label>
-        <label class="num-field">
-          <span class="field-label">Anzahl</span>
-          <input id="pwCount" type="number" value="3" min="1" max="250">
-        </label>
-      </div>
-    </section>
-
-    <section class="field-group">
-      <h2 class="group-title">Zeichenvorrat</h2>
-      <label class="check-row"><input type="checkbox" id="lower" checked><span class="check-box"></span>Kleinbuchstaben <span class="mono-hint">a&ndash;z</span></label>
-      <label class="check-row"><input type="checkbox" id="upper" checked><span class="check-box"></span>Gro&szlig;buchstaben <span class="mono-hint">A&ndash;Z</span></label>
-      <label class="check-row"><input type="checkbox" id="numbers" checked><span class="check-box"></span>Zahlen <span class="mono-hint">0&ndash;9</span></label>
-
-      <label class="check-row"><input type="checkbox" id="symN" checked><span class="check-box"></span>Normale Sonderzeichen</label>
-      <input id="symNChars" class="char-input" value="!#$%&amp;-=+?">
-
-      <label class="check-row"><input type="checkbox" id="symO"><span class="check-box"></span>Andere Sonderzeichen</label>
-      <input id="symOChars" class="char-input" value="@^*()_[]{};:,.&lt;&gt;">
-
-      <label class="check-row"><input type="checkbox" id="antiConfuse"><span class="check-box"></span>Abschreibsicher <span class="mono-hint">kein l, I, 0, O</span></label>
-    </section>
-
-    <section class="field-group">
-      <h2 class="group-title">Regeln</h2>
-      <label class="check-row"><input type="checkbox" id="rL" checked><span class="check-box"></span>mind. 1 Kleinbuchstabe</label>
-      <label class="check-row"><input type="checkbox" id="rU" checked><span class="check-box"></span>mind. 1 Gro&szlig;buchstabe</label>
-      <label class="check-row"><input type="checkbox" id="rN" checked><span class="check-box"></span>mind. 1 Zahl</label>
-      <label class="check-row"><input type="checkbox" id="rS" checked><span class="check-box"></span>mind. 1 Sonderzeichen</label>
-      <label class="check-row"><input type="checkbox" id="rEdge"><span class="check-box"></span>Beginnt &amp; endet mit Buchstabe</label>
-    </section>
-
-    <section class="field-group">
-      <h2 class="group-title">Ausschluss</h2>
-      <span class="field-label">Verbotene Zeichen</span>
-      <input id="blacklist" class="char-input" placeholder='z. B. "&#39;\|`'>
-    </section>
-
-    <button class="generate-btn" onclick="generate()">Generieren</button>
-
-    <div id="out"></div>
-  </div>
-
-</div>
-
-<script src="script.js"></script>
+    <footer class="page-footer">
+      <p>Diese Anwendung erzeugt Passwörter lokal. Sie sendet generierte Passwörter und Einstellungen nicht an einen Server und speichert sie nicht dauerhaft. Beim Laden der Website kann GitHub technisch erforderliche Zugriffsdaten (z. B. IP-Adressen) verarbeiten. Browser, Erweiterungen und Betriebssystem können eigene Daten verarbeiten.</p>
+    </footer>
+  </main>
 </body>
 </html>
